@@ -76,7 +76,7 @@ resolver.define('publish', async ({ context, payload }) => {
   const req = asUser()
   const report = await runCheck(projectKey, payload?.version || null)
   const base = await siteUrl(req)
-  return createPage(req, String(payload.spaceId), evidenceTitle(report), evidencePage(report, base))
+  return createPage(req, String(payload.spaceId), evidenceTitle(report), evidencePage(report, base), base)
 })
 
 resolver.define('saveSettings', async ({ context, payload }) => {

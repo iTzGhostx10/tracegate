@@ -249,7 +249,7 @@ export async function spaces(req: Requester): Promise<SpaceLite[]> {
   return (page.results ?? []).map((s) => ({ id: String(s.id), key: s.key, name: s.name }))
 }
 
-export async function createPage(req: Requester, spaceId: string, title: string, storage: string): Promise<{ id: string; url: string }> {
+export async function createPage(req: Requester, spaceId: string, title: string, storage: string, site = ''): Promise<{ id: string; url: string }> {
   const res = await req.requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -257,7 +257,15 @@ export async function createPage(req: Requester, spaceId: string, title: string,
   })
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const page = await json<any>(res, 'Create Confluence page')
-  const base = page._links?.base ?? ''
-  const web = page._links?.webui ?? ''
-  return { id: String(page.id), url: base && web ? `${base}${web}` : '' }
+  return { id: String(page.id), url: pageUrl(page, site) }
+}
+
+/** Absolute URL of a created Confluence page: _links.base + webui, or the site URL + /wiki + webui. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function pageUrl(page: any, site = ''): string {
+  const web: string = page?._links?.webui ?? ''
+  if (!web) return ''
+  if (/^https?:/.test(web)) return web
+  const base: string = page?._links?.base ?? (site ? `${site.replace(/\/$/, '')}/wiki` : '')
+  return base ? `${base}${web}` : ''
 }

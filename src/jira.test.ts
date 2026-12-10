@@ -170,3 +170,12 @@ describe('bulk changelog safety', () => {
     expect(dedupeChanges([e, { ...e }, { ...e, at: 2 }])).toHaveLength(2)
   })
 })
+
+describe('Confluence page URL', () => {
+  it('uses _links.base when present, the site otherwise', async () => {
+    const { pageUrl } = await import('./jira')
+    expect(pageUrl({ _links: { base: 'https://x.atlassian.net/wiki', webui: '/spaces/QA/pages/1/T' } })).toBe('https://x.atlassian.net/wiki/spaces/QA/pages/1/T')
+    expect(pageUrl({ _links: { webui: '/spaces/QA/pages/1/T' } }, 'https://x.atlassian.net')).toBe('https://x.atlassian.net/wiki/spaces/QA/pages/1/T')
+    expect(pageUrl({}, 'https://x.atlassian.net')).toBe('')
+  })
+})
