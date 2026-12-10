@@ -109,6 +109,7 @@ app:
 permissions:
   scopes:
     - read:jira-work
+    - read:issue.changelog:jira
     - write:jira-work
     - read:space:confluence
     - read:page:confluence
