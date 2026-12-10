@@ -34,6 +34,7 @@ Built on Atlassian Forge for Codegeist 2026 (category: Apps for Specialized Indu
 - A link of any type between a requirement and a test is a trace link, so no special link types or custom fields are needed.
 - A result's date is read from the issue changelog. It is compared with the last change to the requirement's summary or description to detect stale evidence.
 - All Jira and Confluence calls run **as the current user** (`asUser`), so nobody sees issues they cannot already open.
+- **Runs on Atlassian.** There is no egress and no external service: data never leaves the Atlassian cloud. See [PRIVACY.md](PRIVACY.md).
 - The analysis is a pure, deterministic module (`src/core`) with unit tests. There is no LLM in the check itself. Rovo only explains the result.
 
 ## Install and try (for judges)
