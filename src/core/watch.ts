@@ -7,6 +7,14 @@ export interface ChangeItem {
   fieldId?: string
 }
 
+/** The changelog items of an issue-updated event, whether the event carries a list or {items: [...]}. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function changeItems(changelog: any): ChangeItem[] {
+  if (Array.isArray(changelog)) return changelog
+  if (changelog && Array.isArray(changelog.items)) return changelog.items
+  return []
+}
+
 /** True when an issue update changed the requirement text (summary or description). */
 export function textChanged(items: ChangeItem[] | undefined): boolean {
   return (items ?? []).some((i) => {

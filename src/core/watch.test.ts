@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { staleComment, staleTests, textChanged } from './watch'
+import { changeItems, staleComment, staleTests, textChanged } from './watch'
 import type { TestEvidence } from './types'
 
 const T0 = Date.UTC(2026, 11, 10, 9, 0)
@@ -27,5 +27,14 @@ describe('requirement watcher', () => {
     expect(json).toContain('https://x.atlassian.net/browse/P-11')
     expect(json).toContain('the text of P-3 changed on 2026-12-10 09:00 UTC')
     expect(json).not.toContain('P-12')
+  })
+})
+
+describe('event changelog shapes', () => {
+  it('accepts a list or an object with items', () => {
+    expect(changeItems([{ field: 'summary' }])).toEqual([{ field: 'summary' }])
+    expect(changeItems({ id: '1', items: [{ fieldId: 'description' }] })).toEqual([{ fieldId: 'description' }])
+    expect(changeItems(undefined)).toEqual([])
+    expect(textChanged(changeItems({ items: [{ field: 'Summary' }] }))).toBe(true)
   })
 })

@@ -5,7 +5,7 @@ import { analyze, isRequirement, isTest, summarize, traceRequirement, testResult
 import { evidencePage, evidenceTitle } from './core/evidence'
 import { DEFAULT_SETTINGS, type Report, type Settings } from './core/types'
 import { createPage, fetchScope, search, siteUrl, spaces, versions, changelog, jqlString, resilient, type Requester } from './jira'
-import { staleComment, staleTests, textChanged } from './core/watch'
+import { changeItems, staleComment, staleTests, textChanged } from './core/watch'
 import { route } from '@forge/api'
 import { loadSample } from './sample-loader'
 
@@ -192,7 +192,7 @@ export async function requirementTraceAction(payload: any) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function onIssueUpdated(event: any) {
   try {
-    if (!textChanged(event?.changelog?.items)) return
+    if (!textChanged(changeItems(event?.changelog))) return
     const key: string | undefined = event?.issue?.key
     if (!key) return
     const s = await getSettings(key.split('-')[0])
