@@ -4,12 +4,16 @@ import Resolver from '@forge/resolver'
 import { analyze, isRequirement, isTest, summarize, traceRequirement, testResult } from './core/analyze'
 import { evidencePage, evidenceTitle } from './core/evidence'
 import { DEFAULT_SETTINGS, type Report, type Settings } from './core/types'
-import { createPage, fetchScope, search, siteUrl, spaces, versions, changelog, jqlString, type Requester } from './jira'
+import { createPage, fetchScope, search, siteUrl, spaces, versions, changelog, jqlString, resilient, type Requester } from './jira'
 import { staleComment, staleTests, textChanged } from './core/watch'
 import { route } from '@forge/api'
 import { loadSample } from './sample-loader'
 
 const settingsKey = (projectKey: string) => `settings:${projectKey}`
+
+/** Requests as the current user (or the app), retried on rate limits and transient errors. */
+const asUser = (): Requester => resilient(api.asUser())
+const asApp = (): Requester => resilient(api.asApp())
 
 export async function getSettings(projectKey: string): Promise<Settings> {
   const saved = (await kvs.get(settingsKey(projectKey))) as Partial<Settings> | undefined
@@ -44,7 +48,7 @@ function projectKeyOf(context: any, payload: any): string {
 }
 
 export async function runCheck(projectKey: string, version: string | null): Promise<Report> {
-  const req = api.asUser()
+  const req = asUser()
   const s = await getSettings(projectKey)
   const data = await fetchScope(req, projectKey, version, s)
   return analyze(data, s)
@@ -54,7 +58,7 @@ const resolver = new Resolver()
 
 resolver.define('init', async ({ context, payload }) => {
   const projectKey = projectKeyOf(context, payload)
-  const req = api.asUser()
+  const req = asUser()
   const [vs, s, base] = await Promise.all([versions(req, projectKey).catch(() => []), getSettings(projectKey), siteUrl(req).catch(() => '')])
   return { projectKey, versions: vs, settings: s, siteUrl: base }
 })
@@ -65,11 +69,11 @@ resolver.define('check', async ({ context, payload }) => {
   return { report, summary: summarize(report) }
 })
 
-resolver.define('spaces', async () => spaces(api.asUser()))
+resolver.define('spaces', async () => spaces(asUser()))
 
 resolver.define('publish', async ({ context, payload }) => {
   const projectKey = projectKeyOf(context, payload)
-  const req = api.asUser()
+  const req = asUser()
   const report = await runCheck(projectKey, payload?.version || null)
   const base = await siteUrl(req)
   return createPage(req, String(payload.spaceId), evidenceTitle(report), evidencePage(report, base))
@@ -84,11 +88,11 @@ resolver.define('saveSettings', async ({ context, payload }) => {
 
 resolver.define('loadSample', async ({ context, payload }) => {
   const projectKey = projectKeyOf(context, payload)
-  return loadSample(api.asUser(), projectKey)
+  return loadSample(asUser(), projectKey)
 })
 
 /** The trace for one requirement, or what a test verifies. Shared by the issue panel and the Rovo/MCP action. */
-export async function issueTrace(key: string, req: Requester = api.asUser()) {
+export async function issueTrace(key: string, req: Requester = asUser()) {
   const projectKey = key.split('-')[0]
   const s = await getSettings(projectKey)
   const [issue] = await search(req, `key = ${jqlString(key)}`, 1)
@@ -193,7 +197,7 @@ export async function onIssueUpdated(event: any) {
     if (!key) return
     const s = await getSettings(key.split('-')[0])
     if (!s.watchChanges) return
-    const req = api.asApp()
+    const req = asApp()
     const t = await issueTrace(key, req)
     if (t.kind !== 'requirement') return
     const changedAt = t.trace.textChangedAt ?? Date.now()

@@ -125,3 +125,37 @@ describe('bulk changelogs', () => {
     expect(await bulkChangelogs(fakeReq([]) as any, [{ key: 'X-1' }])).toBeNull()
   })
 })
+
+describe('resilient requester', () => {
+  it('retries 429 with Retry-After, then returns the success', async () => {
+    const { resilient, retryDelayMs } = await import('./jira')
+    const statuses = [429, 503, 200]
+    const waits: number[] = []
+    const fake = {
+      requestJira: async () => {
+        const status = statuses.shift()!
+        return { ok: status === 200, status, headers: { get: (h: string) => (h === 'Retry-After' && status === 429 ? '2' : null) }, text: async () => '{}' }
+      },
+      requestConfluence: async () => ({ ok: true, status: 200 }),
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = resilient(fake as any, async (ms) => void waits.push(ms))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const res = await r.requestJira('/x' as any)
+    expect(res.status).toBe(200)
+    expect(waits).toEqual([2000, 1000])
+    expect(retryDelayMs(5, null)).toBe(4000)
+  })
+  it('gives up after three retries and does not retry client errors', async () => {
+    const { resilient } = await import('./jira')
+    let calls = 0
+    const fake = (status: number) => ({ requestJira: async () => (calls++, { ok: false, status, headers: { get: () => null } }), requestConfluence: async () => ({}) })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((await resilient(fake(429) as any, async () => {}).requestJira('/x' as any)).status).toBe(429)
+    expect(calls).toBe(4)
+    calls = 0
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect((await resilient(fake(404) as any, async () => {}).requestJira('/x' as any)).status).toBe(404)
+    expect(calls).toBe(1)
+  })
+})

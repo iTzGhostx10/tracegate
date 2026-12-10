@@ -10,6 +10,34 @@ export type Requester = Pick<ReturnType<typeof api.asUser>, 'requestJira' | 'req
 
 export const FIELDS = ['summary', 'issuetype', 'status', 'labels', 'fixVersions', 'issuelinks', 'created']
 
+const RETRYABLE = new Set([429, 502, 503, 504])
+
+/** Seconds to wait before retry `attempt` (0-based): Retry-After when given, else exponential backoff. */
+export function retryDelayMs(attempt: number, retryAfter: string | null | undefined): number {
+  const header = retryAfter ? Number(retryAfter) : NaN
+  const base = Number.isFinite(header) && header >= 0 ? header * 1000 : 500 * 2 ** attempt
+  return Math.min(base, 4000)
+}
+
+/**
+ * Wraps a Forge requester so that rate limits (429) and transient gateway errors are retried up to
+ * three times, honouring Retry-After and capping each wait at 4 s to stay inside the function timeout.
+ */
+export function resilient(req: Requester, sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))): Requester {
+  const wrap =
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (fn: (...a: any[]) => Promise<any>) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async (...args: any[]) => {
+      for (let attempt = 0; ; attempt++) {
+        const res = await fn(...args)
+        if (!RETRYABLE.has(res.status) || attempt >= 3) return res
+        await sleep(retryDelayMs(attempt, res.headers?.get?.('Retry-After')))
+      }
+    }
+  return { requestJira: wrap(req.requestJira.bind(req)), requestConfluence: wrap(req.requestConfluence.bind(req)) } as Requester
+}
+
 export class JiraError extends Error {
   constructor(public status: number, message: string) {
     super(message)
