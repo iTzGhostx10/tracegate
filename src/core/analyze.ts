@@ -93,7 +93,8 @@ const SEVERITY_ORDER: Severity[] = ['blocker', 'high', 'medium', 'low']
 export const severityRank = (s: Severity) => SEVERITY_ORDER.indexOf(s)
 
 export function fmtDate(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+  // Seconds matter: a requirement can be revised a minute or less after its test passed.
+  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 }
 
 function stateOf(findings: Finding[]): ReqState {

@@ -32,7 +32,7 @@ export const CHECK_LABEL: Record<string, string> = {
 
 export function fmtDate(ms: number | null): string {
   if (!ms) return ''
-  return new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
+  return new Date(ms).toISOString().slice(0, 19).replace('T', ' ')
 }
 
 export function errorText(e: unknown): string {

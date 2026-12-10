@@ -29,6 +29,6 @@ describe('evidence page', () => {
   })
   it('has balanced tables and a dated title', () => {
     expect(page.split('<table>').length).toBe(page.split('</table>').length)
-    expect(evidenceTitle(report)).toBe('Release readiness evidence: P 1.0 (2026-12-10 08:30 UTC)')
+    expect(evidenceTitle(report)).toBe('Release readiness evidence: P 1.0 (2026-12-10 08:30:00 UTC)')
   })
 })

@@ -25,7 +25,7 @@ describe('requirement watcher', () => {
     expect(doc.type).toBe('doc')
     const json = JSON.stringify(doc)
     expect(json).toContain('https://x.atlassian.net/browse/P-11')
-    expect(json).toContain('the text of P-3 changed on 2026-12-10 09:00 UTC')
+    expect(json).toContain('the text of P-3 changed on 2026-12-10 09:00:00 UTC')
     expect(json).not.toContain('P-12')
   })
 })
