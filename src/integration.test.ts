@@ -31,6 +31,7 @@ class FakeJira {
   calls: string[] = []
   bulkPageSize = 1000
   rejectFixVersions = false
+  throwOnVersionCreate = false
   issueTypes: { id: string; name: string; subtask?: boolean; hierarchyLevel?: number }[] = [
     { id: '1', name: 'Story' }, { id: '2', name: 'Task' }, { id: '3', name: 'Bug' }, { id: '4', name: 'Subtask', subtask: true },
   ]
@@ -70,6 +71,7 @@ class FakeJira {
     }
     if (path === '/rest/api/3/project/PUMP/versions') return ok(this.versions)
     if (path === '/rest/api/3/version' && method === 'POST') {
+      if (this.throwOnVersionCreate) throw new Error('NEEDS_AUTHENTICATION_ERR')
       const v = { id: String(20000 + this.versions.length), name: body.name, released: false, archived: false }
       this.versions.push(v)
       return ok(v, 201)
@@ -131,7 +133,9 @@ class FakeJira {
       const start = body.nextPageToken ? Number(body.nextPageToken) : 0
       const page = wanted.slice(start, start + this.bulkPageSize)
       const next = start + this.bulkPageSize < wanted.length ? String(start + this.bulkPageSize) : undefined
-      return ok({ issueChangeLogs: page.map((i) => ({ issueId: i.id, changeHistories: i.history })), nextPageToken: next })
+      // Like the real endpoint: history times are epoch milliseconds here, ISO strings in the per-issue API.
+      const ms = (h: FakeIssue['history'][number]) => ({ ...h, created: Date.parse(h.created) })
+      return ok({ issueChangeLogs: page.map((i) => ({ issueId: i.id, changeHistories: i.history.map(ms) })), nextPageToken: next })
     }
     return ok({ errorMessages: [`not faked: ${method} ${path}`] }, 404)
   }
@@ -192,6 +196,23 @@ describe('sample release against a simulated Jira', () => {
     expect(data.issues).toHaveLength(16)
     expect(jira.calls.filter((c) => c === 'POST /rest/api/3/changelog/bulkfetch').length).toBeGreaterThan(1)
     expect(analyze(data, DEFAULT_SETTINGS).counts.high).toBe(1)
+  })
+})
+
+describe('user without rights to create releases', () => {
+  it('still loads the sample into the whole project and explains why', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const jira = new FakeJira()
+    jira.throwOnVersionCreate = true
+    const p = loadSample(jira as never, 'PUMP')
+    await vi.runAllTimersAsync()
+    const res = await p
+    vi.useRealTimers()
+    expect(res.created).toBe(16)
+    expect(res.version).toBeNull()
+    expect(res.notes.join(' ')).toMatch(/create a release named 2\.4\.0/)
+    const report = analyze(await fetchScope(jira as never, 'PUMP', null, DEFAULT_SETTINGS), DEFAULT_SETTINGS)
+    expect(report.counts).toEqual({ blocker: 3, high: 1, medium: 2, low: 1 })
   })
 })
 

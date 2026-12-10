@@ -64,9 +64,16 @@ export async function loadSample(req: Requester, projectKey: string): Promise<Sa
   const found = existing.ok ? (existing.data as any[]).find((v) => v.name === SAMPLE_VERSION) : null
   if (found) versionId = String(found.id)
   else {
-    const v = await call(req, route`/rest/api/3/version`, 'POST', { name: SAMPLE_VERSION, projectId: Number(project.data.id), description: 'Tracegate sample release' })
-    if (v.ok) versionId = String(v.data.id)
-    else notes.push('Versions are not enabled in this project, so the sample uses the whole project as its scope.')
+    // Creating a release needs project-admin rights (and a scope this app does not ask for). Forge throws
+    // when a user call is refused, so never let this optional step block the sample.
+    const noRelease = `Could not create release ${SAMPLE_VERSION}, so the sample uses the whole project as its scope. To try release scoping, create a release named ${SAMPLE_VERSION} and load the sample again.`
+    try {
+      const v = await call(req, route`/rest/api/3/version`, 'POST', { name: SAMPLE_VERSION, projectId: Number(project.data.id), description: 'Tracegate sample release' })
+      if (v.ok) versionId = String(v.data.id)
+      else notes.push(noRelease)
+    } catch {
+      notes.push(noRelease)
+    }
   }
 
   const issueUpdates = (withVersion: boolean) =>

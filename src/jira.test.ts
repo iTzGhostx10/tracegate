@@ -4,7 +4,7 @@ vi.mock('@forge/api', () => ({ default: {}, route: (s: TemplateStringsArray) => 
 
 import { analyze } from './core/analyze'
 import { DEFAULT_SETTINGS } from './core/types'
-import { jqlString, pool, scopeJql, toChanges, toIssue } from './jira'
+import { changeTime, jqlString, pool, scopeJql, toChanges, toIssue } from './jira'
 
 // Shapes copied from Jira Cloud REST v3 responses (trimmed).
 const rawReq = {
@@ -89,6 +89,16 @@ describe('sample loader', () => {
     const { alignKeys } = await import('./sample-loader')
     expect(alignKeys(['R1', 'R2', 'R3', 'T1'], ['P-1', 'P-2', 'P-3'], new Set([1]))).toEqual({ R1: 'P-1', R3: 'P-2', T1: 'P-3' })
     expect(alignKeys(['R1', 'R2'], ['P-1', 'P-2'], new Set())).toEqual({ R1: 'P-1', R2: 'P-2' })
+  })
+})
+
+describe('changelog times', () => {
+  it('reads ISO strings (per-issue API) and epoch milliseconds (bulk API) alike', () => {
+    const iso = '2026-12-10T12:00:01.500+0100'
+    expect(changeTime(iso)).toBe(Date.parse(iso))
+    expect(changeTime(Date.parse(iso))).toBe(Date.parse(iso))
+    expect(changeTime(String(Date.parse(iso)))).toBe(Date.parse(iso))
+    expect(toChanges([{ created: 'garbage', items: [{ field: 'labels' }] }])).toEqual([])
   })
 })
 

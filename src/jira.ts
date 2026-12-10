@@ -98,10 +98,18 @@ export async function search(req: Requester, jql: string, limit = 500): Promise<
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+/** A changelog time: the per-issue API sends an ISO string, the bulk API sends epoch milliseconds. */
+export function changeTime(created: unknown): number {
+  if (typeof created === 'number') return created
+  if (typeof created === 'string' && /^\d+$/.test(created)) return Number(created)
+  return Date.parse(String(created))
+}
+
 export function toChanges(values: any[]): ChangeEvent[] {
   const out: ChangeEvent[] = []
   for (const h of values ?? []) {
-    const at = Date.parse(h.created)
+    const at = changeTime(h.created)
+    if (Number.isNaN(at)) continue
     for (const it of h.items ?? []) {
       out.push({ at, field: String(it.field ?? it.fieldId ?? '').toLowerCase(), from: it.fromString ?? it.from ?? null, to: it.toString ?? it.to ?? null })
     }
