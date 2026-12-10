@@ -18,7 +18,9 @@ modules:
   rovo:agent:
     - key: tracegate-auditor
       name: Release Readiness Auditor
-      description: Checks whether a Jira release is audit-ready, meaning every requirement has current, passing test evidence and no open defects, and explains what to fix first.
+      description: Checks whether a Jira release is audit-ready, meaning every
+        requirement has current, passing test evidence and no open defects, and
+        explains what to fix first.
       prompt: |
         You are the Release Readiness Auditor for teams that build regulated software (medical devices, automotive, finance).
         You help them decide whether a release can ship and what to fix first, based only on the evidence in Jira.
@@ -56,29 +58,36 @@ modules:
       name: Get release readiness
       function: readiness
       actionVerb: GET
-      description: Checks if a Jira project or release is audit-ready. Returns the verdict, each requirement's tests, results and open defects, and every gap with its severity and fix.
+      description: Checks if a Jira project or release is audit-ready. Returns the
+        verdict, each requirement's tests, results and open defects, and every
+        gap with its severity and fix.
       inputs:
         projectKey:
           title: Project key
           type: string
           required: false
-          description: The Jira project key, for example PUMP. Leave empty to use the project of the current page.
+          description: The Jira project key, for example PUMP. Leave empty to use the
+            project of the current page.
         version:
           title: Fix version
           type: string
           required: false
-          description: The release (fix version) name, for example 2.4.0. Leave empty to check every issue in the project.
+          description: The release (fix version) name, for example 2.4.0. Leave empty to
+            check every issue in the project.
     - key: get-requirement-trace
       name: Get requirement trace
       function: requirementTrace
       actionVerb: GET
-      description: For one Jira issue, returns whether it is a requirement or a test, its linked tests with results and dates, open defects, approval, and any traceability gaps with fixes.
+      description: For one Jira issue, returns whether it is a requirement or a test,
+        its linked tests with results and dates, open defects, approval, and any
+        traceability gaps with fixes.
       inputs:
         issueKey:
           title: Issue key
           type: string
           required: false
-          description: The Jira issue key, for example PUMP-3. Leave empty to use the issue of the current page.
+          description: The Jira issue key, for example PUMP-3. Leave empty to use the
+            issue of the current page.
   trigger:
     - key: requirement-change-watcher
       function: watcher
@@ -105,7 +114,7 @@ resources:
 app:
   runtime:
     name: nodejs22.x
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/8cdfa28d-1ada-4071-ac5d-75a9924401ec
 permissions:
   scopes:
     - read:jira-work
