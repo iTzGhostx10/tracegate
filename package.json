@@ -1,0 +1,27 @@
+{
+  "name": "tracegate",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Release readiness for regulated teams: requirement-to-test traceability gaps in Jira, with an evidence pack for Confluence and a Rovo agent.",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "forge lint"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "@forge/cli": "^16.1.0",
+    "@types/react": "^18.3.12",
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,146 @@
+import api from '@forge/api'
+import { kvs } from '@forge/kvs'
+import Resolver from '@forge/resolver'
+import { analyze, isRequirement, isTest, summarize, traceRequirement, testResult } from './core/analyze'
+import { evidencePage, evidenceTitle } from './core/evidence'
+import { DEFAULT_SETTINGS, type Report, type Settings } from './core/types'
+import { createPage, fetchScope, search, siteUrl, spaces, versions, changelog, jqlString } from './jira'
+import { loadSample } from './sample-loader'
+
+const settingsKey = (projectKey: string) => `settings:${projectKey}`
+
+export async function getSettings(projectKey: string): Promise<Settings> {
+  const saved = (await kvs.get(settingsKey(projectKey))) as Partial<Settings> | undefined
+  return { ...DEFAULT_SETTINGS, ...(saved ?? {}) }
+}
+
+function cleanSettings(input: Partial<Settings>): Settings {
+  const list = (v: unknown, d: string[]) =>
+    Array.isArray(v) ? v.map(String).map((x) => x.trim()).filter(Boolean) : typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : d
+  const str = (v: unknown, d: string) => (typeof v === 'string' && v.trim() ? v.trim() : d)
+  const d = DEFAULT_SETTINGS
+  return {
+    requirementLabel: str(input.requirementLabel, d.requirementLabel),
+    requirementTypes: list(input.requirementTypes, d.requirementTypes),
+    testLabel: str(input.testLabel, d.testLabel),
+    testTypes: list(input.testTypes, d.testTypes),
+    defectTypes: list(input.defectTypes, d.defectTypes),
+    defectLabel: str(input.defectLabel, d.defectLabel),
+    passLabels: list(input.passLabels, d.passLabels),
+    failLabels: list(input.failLabels, d.failLabels),
+    approvalLabel: str(input.approvalLabel, d.approvalLabel),
+    requireApproval: typeof input.requireApproval === 'boolean' ? input.requireApproval : d.requireApproval,
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function projectKeyOf(context: any, payload: any): string {
+  const key = payload?.projectKey ?? context?.extension?.project?.key ?? context?.extension?.issue?.key?.split('-')[0]
+  if (!key) throw new Error('No project in context.')
+  return String(key)
+}
+
+export async function runCheck(projectKey: string, version: string | null): Promise<Report> {
+  const req = api.asUser()
+  const s = await getSettings(projectKey)
+  const data = await fetchScope(req, projectKey, version, s)
+  return analyze(data, s)
+}
+
+const resolver = new Resolver()
+
+resolver.define('init', async ({ context, payload }) => {
+  const projectKey = projectKeyOf(context, payload)
+  const req = api.asUser()
+  const [vs, s, base] = await Promise.all([versions(req, projectKey).catch(() => []), getSettings(projectKey), siteUrl(req).catch(() => '')])
+  return { projectKey, versions: vs, settings: s, siteUrl: base }
+})
+
+resolver.define('check', async ({ context, payload }) => {
+  const projectKey = projectKeyOf(context, payload)
+  const report = await runCheck(projectKey, payload?.version || null)
+  return { report, summary: summarize(report) }
+})
+
+resolver.define('spaces', async () => spaces(api.asUser()))
+
+resolver.define('publish', async ({ context, payload }) => {
+  const projectKey = projectKeyOf(context, payload)
+  const req = api.asUser()
+  const report = await runCheck(projectKey, payload?.version || null)
+  const base = await siteUrl(req)
+  return createPage(req, String(payload.spaceId), evidenceTitle(report), evidencePage(report, base))
+})
+
+resolver.define('saveSettings', async ({ context, payload }) => {
+  const projectKey = projectKeyOf(context, payload)
+  const s = cleanSettings(payload?.settings ?? {})
+  await kvs.set(settingsKey(projectKey), s)
+  return s
+})
+
+resolver.define('loadSample', async ({ context, payload }) => {
+  const projectKey = projectKeyOf(context, payload)
+  return loadSample(api.asUser(), projectKey)
+})
+
+/** Issue panel: the trace for one requirement, or what a test verifies. */
+resolver.define('issueTrace', async ({ context }) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const key: string | undefined = (context as any)?.extension?.issue?.key
+  if (!key) throw new Error('No issue in context.')
+  const projectKey = key.split('-')[0]
+  const req = api.asUser()
+  const s = await getSettings(projectKey)
+  const [issue] = await search(req, `key = ${jqlString(key)}`, 1)
+  if (!issue) throw new Error(`Issue ${key} not found.`)
+  const linkedKeys = issue.links.map((l) => l.key)
+  const linked = linkedKeys.length ? await search(req, `key in (${linkedKeys.map(jqlString).join(',')})`, 100) : []
+  const byKey = Object.fromEntries(linked.map((i) => [i.key, i]))
+  if (isRequirement(issue, s)) {
+    const keys = [key, ...linked.filter((i) => isTest(i, s)).map((i) => i.key)]
+    const logs = await Promise.all(keys.map((k) => changelog(req, k)))
+    const trace = traceRequirement(issue, { scope: key, issues: [issue], linked: byKey, changelog: Object.fromEntries(keys.map((k, i) => [k, logs[i]])) }, s)
+    return { kind: 'requirement', trace }
+  }
+  if (isTest(issue, s)) {
+    const log = await changelog(req, key)
+    const res = testResult(issue, log, s)
+    const verifies = linked.filter((i) => isRequirement(i, s)).map((i) => ({ key: i.key, summary: i.summary }))
+    return { kind: 'test', test: { key, summary: issue.summary, ...res }, verifies }
+  }
+  return { kind: 'other', settings: { requirementLabel: s.requirementLabel, testLabel: s.testLabel } }
+})
+
+export const handler = resolver.getDefinitions()
+
+/**
+ * Rovo action: release readiness for a project (and optional fix version).
+ * Returns a compact JSON document the agent can reason over; it never invents issues.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function readinessAction(payload: any) {
+  const ctxProject = payload?.context?.jira?.projectKey ?? payload?.context?.jira?.issueKey?.split('-')[0]
+  const projectKey = String(payload?.projectKey || ctxProject || '').trim().toUpperCase()
+  if (!projectKey) return { error: 'Ask the user which Jira project key to check (for example PUMP).' }
+  const version = payload?.version ? String(payload.version).trim() : null
+  try {
+    const r = await runCheck(projectKey, version)
+    return {
+      scope: r.scope,
+      verdict: r.verdict,
+      summary: summarize(r),
+      requirements: r.requirements.map((q) => ({
+        key: q.key,
+        summary: q.summary,
+        state: q.state,
+        approved: q.approved,
+        tests: q.tests.map((t) => `${t.key}:${t.result}`),
+        openDefects: q.openDefects.map((d) => d.key),
+      })),
+      findings: r.findings.map((f) => ({ severity: f.severity, check: f.check, issue: f.issueKey, related: f.related, message: f.message, fix: f.fix })),
+    }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}

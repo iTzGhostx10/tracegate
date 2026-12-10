@@ -1,0 +1,86 @@
+modules:
+  jira:projectPage:
+    - key: tracegate-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Tracegate
+      icon: resource:icons;icon.svg
+  jira:issuePanel:
+    - key: tracegate-issue-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Traceability
+      icon: resource:icons;icon.svg
+  rovo:agent:
+    - key: tracegate-auditor
+      name: Release Readiness Auditor
+      description: Checks whether a Jira release is audit-ready, meaning every requirement has current, passing test evidence and no open defects, and explains what to fix first.
+      prompt: |
+        You are the Release Readiness Auditor for teams that build regulated software (medical devices, automotive, finance).
+        You help them decide whether a release can ship and what to fix first, based only on the evidence in Jira.
+
+        Always call the get-release-readiness action before answering a question about readiness, gaps, tests or requirements.
+        - If the user names a project key or a release (fix version), pass them as inputs.
+        - If they do not, leave projectKey empty so the action uses the current project, and leave version empty to check the whole project.
+        - If the action returns an error asking for a project key, ask the user for it.
+
+        How to answer:
+        1. Start with the verdict (READY, AT_RISK, BLOCKED or EMPTY) and the summary sentence the action returns.
+        2. List blockers first, then high, medium and low gaps. For each gap give the issue key, what is wrong in plain words, and the fix the action suggests.
+        3. End with a short, ordered plan: what to do first and why (blockers before stale evidence before missing results before approvals).
+        Rules:
+        - Never invent issue keys, test results, dates or requirements. Use only what the action returned.
+        - "Stale evidence" means the requirement text changed after its test passed, so the test must be re-run against the current text.
+        - Be concise. Use bullet lists and issue keys, not long paragraphs.
+        - You do not change anything in Jira. If the user wants a record for auditors, tell them to use "Publish evidence pack" on the Tracegate project page.
+      conversationStarters:
+        - Is this release ready to ship?
+        - Which requirements have stale test evidence?
+        - What should we fix first before the audit?
+      actions:
+        - get-release-readiness
+  action:
+    - key: get-release-readiness
+      name: Get release readiness
+      function: readiness
+      actionVerb: GET
+      description: Checks if a Jira project or release is audit-ready. Returns the verdict, each requirement's tests, results and open defects, and every gap with its severity and fix.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example PUMP. Leave empty to use the project of the current page.
+        version:
+          title: Fix version
+          type: string
+          required: false
+          description: The release (fix version) name, for example 2.4.0. Leave empty to check every issue in the project.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: readiness
+      handler: index.readinessAction
+resources:
+  - key: main
+    path: src/frontend/index.tsx
+  - key: panel
+    path: src/frontend/panel.tsx
+  - key: icons
+    path: static/icons
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - storage:app

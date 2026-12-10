@@ -1,0 +1,183 @@
+/**
+ * Jira and Confluence REST adapter. Converts API payloads into the plain core model.
+ * All calls run as the current user, so Tracegate never shows an issue the user cannot see.
+ */
+import api, { route } from '@forge/api'
+import { isRequirement, isTest } from './core/analyze'
+import type { ChangeEvent, IssueLite, ScopeData, Settings } from './core/types'
+
+type Requester = ReturnType<typeof api.asUser>
+
+export const FIELDS = ['summary', 'issuetype', 'status', 'labels', 'fixVersions', 'issuelinks', 'created']
+
+export class JiraError extends Error {
+  constructor(public status: number, message: string) {
+    super(message)
+  }
+}
+
+async function json<T>(res: { ok: boolean; status: number; text(): Promise<string> }, what: string): Promise<T> {
+  const body = await res.text()
+  if (!res.ok) throw new JiraError(res.status, `${what} failed (${res.status}): ${body.slice(0, 300)}`)
+  return (body ? JSON.parse(body) : {}) as T
+}
+
+/** Quote a value for JQL. */
+export function jqlString(s: string): string {
+  return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function toIssue(raw: any): IssueLite {
+  const f = raw.fields ?? {}
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const links = (f.issuelinks ?? []).map((l: any) => ({
+    key: (l.outwardIssue ?? l.inwardIssue)?.key as string,
+    type: (l.type?.name ?? 'Relates') as string,
+  }))
+  return {
+    key: raw.key,
+    summary: f.summary ?? '',
+    type: f.issuetype?.name ?? '',
+    status: f.status?.name ?? '',
+    statusCategory: f.status?.statusCategory?.key ?? 'new',
+    labels: f.labels ?? [],
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fixVersions: (f.fixVersions ?? []).map((v: any) => v.name),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    links: links.filter((l: any) => !!l.key),
+    created: f.created ? Date.parse(f.created) : 0,
+  }
+}
+
+/** Enhanced JQL search with token pagination. */
+export async function search(req: Requester, jql: string, limit = 500): Promise<IssueLite[]> {
+  const out: IssueLite[] = []
+  let nextPageToken: string | undefined
+  do {
+    const res = await req.requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jql, fields: FIELDS, maxResults: 100, nextPageToken }),
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const page = await json<{ issues?: any[]; nextPageToken?: string; isLast?: boolean }>(res, 'Issue search')
+    for (const raw of page.issues ?? []) out.push(toIssue(raw))
+    nextPageToken = page.isLast === false || page.nextPageToken ? page.nextPageToken : undefined
+  } while (nextPageToken && out.length < limit)
+  return out
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function toChanges(values: any[]): ChangeEvent[] {
+  const out: ChangeEvent[] = []
+  for (const h of values ?? []) {
+    const at = Date.parse(h.created)
+    for (const it of h.items ?? []) {
+      out.push({ at, field: String(it.field ?? it.fieldId ?? '').toLowerCase(), from: it.fromString ?? it.from ?? null, to: it.toString ?? it.to ?? null })
+    }
+  }
+  return out
+}
+
+export async function changelog(req: Requester, key: string): Promise<ChangeEvent[]> {
+  const out: ChangeEvent[] = []
+  let startAt = 0
+  for (let guard = 0; guard < 10; guard++) {
+    const res = await req.requestJira(route`/rest/api/3/issue/${key}/changelog?startAt=${startAt}&maxResults=100`, {
+      headers: { Accept: 'application/json' },
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const page = await json<{ values?: any[]; isLast?: boolean; total?: number }>(res, `Changelog of ${key}`)
+    out.push(...toChanges(page.values ?? []))
+    startAt += page.values?.length ?? 0
+    if (page.isLast !== false || !page.values?.length) break
+  }
+  return out
+}
+
+/** Run async jobs with a concurrency limit. */
+export async function pool<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
+export function scopeJql(projectKey: string, version?: string | null): string {
+  const base = `project = ${jqlString(projectKey)}`
+  return version ? `${base} AND fixVersion = ${jqlString(version)}` : base
+}
+
+/** Fetch everything the analysis needs for a project, optionally restricted to one fix version. */
+export async function fetchScope(req: Requester, projectKey: string, version: string | null, s: Settings): Promise<ScopeData> {
+  const issues = await search(req, `${scopeJql(projectKey, version)} ORDER BY key ASC`)
+  const inScope = new Set(issues.map((i) => i.key))
+  const missing = [...new Set(issues.flatMap((i) => i.links.map((l) => l.key)))].filter((k) => !inScope.has(k))
+  const linked: Record<string, IssueLite> = {}
+  for (let i = 0; i < missing.length; i += 50) {
+    const chunk = missing.slice(i, i + 50)
+    for (const it of await search(req, `key in (${chunk.map(jqlString).join(',')})`, 50)) linked[it.key] = it
+  }
+  const all = [...issues, ...Object.values(linked)]
+  const needLog = all.filter((i) => isRequirement(i, s) || isTest(i, s)).map((i) => i.key)
+  const logs = await pool(needLog, 8, (k) => changelog(req, k))
+  const changes: Record<string, ChangeEvent[]> = {}
+  needLog.forEach((k, i) => (changes[k] = logs[i]))
+  return { scope: version ? `${projectKey} ${version}` : `${projectKey} (all issues)`, issues, linked, changelog: changes }
+}
+
+export async function siteUrl(req: Requester): Promise<string> {
+  const res = await req.requestJira(route`/rest/api/3/serverInfo`, { headers: { Accept: 'application/json' } })
+  const info = await json<{ baseUrl?: string }>(res, 'Server info')
+  return (info.baseUrl ?? '').replace(/\/$/, '')
+}
+
+export interface VersionLite {
+  id: string
+  name: string
+  released: boolean
+  releaseDate?: string
+}
+
+export async function versions(req: Requester, projectKey: string): Promise<VersionLite[]> {
+  const res = await req.requestJira(route`/rest/api/3/project/${projectKey}/versions`, { headers: { Accept: 'application/json' } })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const list = await json<any[]>(res, 'Versions')
+  return list
+    .filter((v) => !v.archived)
+    .map((v) => ({ id: String(v.id), name: v.name, released: !!v.released, releaseDate: v.releaseDate }))
+    .sort((a, b) => Number(a.released) - Number(b.released))
+}
+
+export interface SpaceLite {
+  id: string
+  key: string
+  name: string
+}
+
+export async function spaces(req: Requester): Promise<SpaceLite[]> {
+  const res = await req.requestConfluence(route`/wiki/api/v2/spaces?limit=100&status=current`, { headers: { Accept: 'application/json' } })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const page = await json<{ results?: any[] }>(res, 'Confluence spaces')
+  return (page.results ?? []).map((s) => ({ id: String(s.id), key: s.key, name: s.name }))
+}
+
+export async function createPage(req: Requester, spaceId: string, title: string, storage: string): Promise<{ id: string; url: string }> {
+  const res = await req.requestConfluence(route`/wiki/api/v2/pages`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ spaceId, status: 'current', title, body: { representation: 'storage', value: storage } }),
+  })
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const page = await json<any>(res, 'Create Confluence page')
+  const base = page._links?.base ?? ''
+  const web = page._links?.webui ?? ''
+  return { id: String(page.id), url: base && web ? `${base}${web}` : '' }
+}
