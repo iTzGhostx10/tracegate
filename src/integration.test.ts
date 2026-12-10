@@ -31,6 +31,9 @@ class FakeJira {
   calls: string[] = []
   bulkPageSize = 1000
   rejectFixVersions = false
+  issueTypes: { id: string; name: string; subtask?: boolean; hierarchyLevel?: number }[] = [
+    { id: '1', name: 'Story' }, { id: '2', name: 'Task' }, { id: '3', name: 'Bug' }, { id: '4', name: 'Subtask', subtask: true },
+  ]
 
   private now() {
     this.clock += 1000
@@ -63,7 +66,7 @@ class FakeJira {
     const ok = (data: unknown, status = 200) => ({ ok: status < 300, status, text: async () => JSON.stringify(data), json: async () => data })
 
     if (path === '/rest/api/3/project/PUMP' && method === 'GET') {
-      return ok({ id: '10000', key: 'PUMP', issueTypes: [{ id: '1', name: 'Story' }, { id: '2', name: 'Task' }, { id: '3', name: 'Bug' }, { id: '4', name: 'Subtask', subtask: true }] })
+      return ok({ id: '10000', key: 'PUMP', issueTypes: this.issueTypes })
     }
     if (path === '/rest/api/3/project/PUMP/versions') return ok(this.versions)
     if (path === '/rest/api/3/version' && method === 'POST') {
@@ -77,7 +80,7 @@ class FakeJira {
     if (path === '/rest/api/3/issue/bulk' && method === 'POST') {
       const created = body.issueUpdates.map((u: { fields: Record<string, unknown> }) => {
         const n = this.issues.length + 1
-        const type = { 1: 'Story', 2: 'Task', 3: 'Bug' }[(u.fields.issuetype as { id: string }).id as '1' | '2' | '3']
+        const type = this.issueTypes.find((t) => t.id === (u.fields.issuetype as { id: string }).id)?.name
         const fv = ((u.fields.fixVersions as { id: string }[]) ?? []).map((x) => this.versions.find((v) => v.id === x.id)!)
         const issue: FakeIssue = {
           id: String(10000 + n),
@@ -155,6 +158,25 @@ describe('sample release against a simulated Jira', () => {
     expect(report.verdict).toBe('BLOCKED')
     expect(report.counts).toEqual({ blocker: 3, high: 1, medium: 2, low: 1 })
     expect(report.findings.find((f) => f.check === 'STALE')?.issueKey).toBe('PUMP-3')
+  })
+
+  it('works on a Spanish site: picks Historia, Tarea and Error, never Epic', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const jira = new FakeJira()
+    jira.issueTypes = [
+      { id: '9', name: 'Epic', hierarchyLevel: 1 }, { id: '1', name: 'Historia' }, { id: '2', name: 'Tarea' },
+      { id: '3', name: 'Error' }, { id: '4', name: 'Subtarea', subtask: true },
+    ]
+    const p = loadSample(jira as never, 'PUMP')
+    await vi.runAllTimersAsync()
+    await p
+    vi.useRealTimers()
+    const typeOf = (summary: string) => (jira.issues.find((i) => String(i.fields.summary).startsWith(summary))?.fields.issuetype as { name: string }).name
+    expect(new Set(jira.issues.map((i) => (i.fields.issuetype as { name: string }).name))).not.toContain('Epic')
+    expect(typeOf('TC-101')).toBe('Tarea')
+    expect(jira.issues.filter((i) => (i.fields.issuetype as { name: string }).name === 'Error')).toHaveLength(1)
+    const report = analyze(await fetchScope(jira as never, 'PUMP', '2.4.0', DEFAULT_SETTINGS), DEFAULT_SETTINGS)
+    expect(report.counts).toEqual({ blocker: 3, high: 1, medium: 2, low: 1 })
   })
 
   it('pages through search results and bulk changelogs', async () => {

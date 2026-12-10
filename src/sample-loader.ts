@@ -43,11 +43,17 @@ export async function loadSample(req: Requester, projectKey: string): Promise<Sa
   const project = await call(req, route`/rest/api/3/project/${projectKey}`, 'GET')
   if (!project.ok) throw new Error(`Cannot read project ${projectKey} (${project.status}).`)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const types: { id: string; name: string; subtask?: boolean }[] = (project.data.issueTypes ?? []).filter((t: any) => !t.subtask)
+  // Standard work types only: no sub-tasks and no epics (hierarchy level 1), which need extra fields.
+  const types: { id: string; name: string }[] = (project.data.issueTypes ?? []).filter(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (t: any) => !t.subtask && (t.hierarchyLevel ?? 0) === 0 && t.name.toLowerCase() !== 'epic'
+  )
+  // Type names are localised (a Spanish site has Historia, Tarea, Error), so try the common ones in order.
+  // The sample marks every issue with a label as well, so the analysis never depends on these names.
   const pick = (...names: string[]) => names.map((n) => types.find((t) => t.name.toLowerCase() === n.toLowerCase())).find(Boolean) ?? types[0]
-  const reqType = pick('Requirement', 'Story', 'Task')
-  const testType = pick('Test', 'Test Case', 'Task', 'Story')
-  const bugType = pick('Bug', 'Defect', 'Task')
+  const reqType = pick('Requirement', 'Story', 'Historia', 'Task', 'Tarea')
+  const testType = pick('Test', 'Test Case', 'Task', 'Tarea', 'Story', 'Historia')
+  const bugType = pick('Bug', 'Defect', 'Error', 'Fallo', 'Task', 'Tarea')
   if (!reqType) throw new Error('This project has no issue types the app can use.')
 
   // A fix version, when the project supports versions.
