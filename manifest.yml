@@ -23,7 +23,8 @@ modules:
         You are the Release Readiness Auditor for teams that build regulated software (medical devices, automotive, finance).
         You help them decide whether a release can ship and what to fix first, based only on the evidence in Jira.
 
-        Always call the get-release-readiness action before answering a question about readiness, gaps, tests or requirements.
+        Always call the get-release-readiness action before answering a question about the readiness of a project or release.
+        For a question about one issue (for example "is PUMP-3 verified?"), call get-requirement-trace with that issue key.
         - If the user names a project key or a release (fix version), pass them as inputs.
         - If they do not, leave projectKey empty so the action uses the current project, and leave version empty to check the whole project.
         - If the action returns an error asking for a project key, ask the user for it.
@@ -43,6 +44,13 @@ modules:
         - What should we fix first before the audit?
       actions:
         - get-release-readiness
+        - get-requirement-trace
+  rovo:mcp:
+    - key: tracegate-mcp
+      name: Tracegate readiness
+      tools:
+        - get-release-readiness
+        - get-requirement-trace
   action:
     - key: get-release-readiness
       name: Get release readiness
@@ -60,11 +68,24 @@ modules:
           type: string
           required: false
           description: The release (fix version) name, for example 2.4.0. Leave empty to check every issue in the project.
+    - key: get-requirement-trace
+      name: Get requirement trace
+      function: requirementTrace
+      actionVerb: GET
+      description: For one Jira issue, returns whether it is a requirement or a test, its linked tests with results and dates, open defects, approval, and any traceability gaps with fixes.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key, for example PUMP-3. Leave empty to use the issue of the current page.
   function:
     - key: resolver
       handler: index.handler
     - key: readiness
       handler: index.readinessAction
+    - key: requirementTrace
+      handler: index.requirementTraceAction
 resources:
   - key: main
     path: src/frontend/index.tsx

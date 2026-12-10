@@ -25,6 +25,7 @@ Built on Atlassian Forge for Codegeist 2026 (category: Apps for Specialized Indu
 - **Traceability issue panel.** On any requirement it shows its tests, defects and gaps. On a test it shows the requirements it is evidence for.
 - **Evidence pack (Confluence).** One click publishes a dated page with the verdict, trace matrix, open gaps, method and a sign-off table.
 - **Rovo agent: Release Readiness Auditor.** Ask "Is release 2.4.0 ready to ship?" or "What should we fix first before the audit?". The agent calls the same check through a Forge action and answers only from what Jira contains.
+- **MCP server.** A `rovo:mcp` module exposes the same two tools, *Get release readiness* and *Get requirement trace*, to any MCP client: IDE agents, Rovo and other agents. A developer can ask "is PUMP-3 verified?" without leaving the editor.
 - **Sample release in one click.** An empty project offers to load release 2.4.0 of an infusion-pump app: 7 requirements, 8 tests and 1 defect, where every check fires. Judges and new users can try everything in a minute.
 
 ## How it works

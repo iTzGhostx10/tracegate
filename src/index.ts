@@ -84,11 +84,8 @@ resolver.define('loadSample', async ({ context, payload }) => {
   return loadSample(api.asUser(), projectKey)
 })
 
-/** Issue panel: the trace for one requirement, or what a test verifies. */
-resolver.define('issueTrace', async ({ context }) => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const key: string | undefined = (context as any)?.extension?.issue?.key
-  if (!key) throw new Error('No issue in context.')
+/** The trace for one requirement, or what a test verifies. Shared by the issue panel and the Rovo/MCP action. */
+export async function issueTrace(key: string) {
   const projectKey = key.split('-')[0]
   const req = api.asUser()
   const s = await getSettings(projectKey)
@@ -101,15 +98,22 @@ resolver.define('issueTrace', async ({ context }) => {
     const keys = [key, ...linked.filter((i) => isTest(i, s)).map((i) => i.key)]
     const logs = await Promise.all(keys.map((k) => changelog(req, k)))
     const trace = traceRequirement(issue, { scope: key, issues: [issue], linked: byKey, changelog: Object.fromEntries(keys.map((k, i) => [k, logs[i]])) }, s)
-    return { kind: 'requirement', trace }
+    return { kind: 'requirement' as const, trace }
   }
   if (isTest(issue, s)) {
     const log = await changelog(req, key)
     const res = testResult(issue, log, s)
     const verifies = linked.filter((i) => isRequirement(i, s)).map((i) => ({ key: i.key, summary: i.summary }))
-    return { kind: 'test', test: { key, summary: issue.summary, ...res }, verifies }
+    return { kind: 'test' as const, test: { key, summary: issue.summary, ...res }, verifies }
   }
-  return { kind: 'other', settings: { requirementLabel: s.requirementLabel, testLabel: s.testLabel } }
+  return { kind: 'other' as const, settings: { requirementLabel: s.requirementLabel, testLabel: s.testLabel } }
+}
+
+resolver.define('issueTrace', async ({ context }) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const key: string | undefined = (context as any)?.extension?.issue?.key
+  if (!key) throw new Error('No issue in context.')
+  return issueTrace(key)
 })
 
 export const handler = resolver.getDefinitions()
@@ -140,6 +144,35 @@ export async function readinessAction(payload: any) {
       })),
       findings: r.findings.map((f) => ({ severity: f.severity, check: f.check, issue: f.issueKey, related: f.related, message: f.message, fix: f.fix })),
     }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** Rovo / MCP action: the trace of one issue (requirement or test). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function requirementTraceAction(payload: any) {
+  const key = String(payload?.issueKey || payload?.context?.jira?.issueKey || '').trim().toUpperCase()
+  if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) return { error: 'Ask the user for the Jira issue key to trace (for example PUMP-3).' }
+  try {
+    const t = await issueTrace(key)
+    if (t.kind === 'requirement') {
+      const q = t.trace
+      return {
+        issue: q.key,
+        kind: 'requirement',
+        summary: q.summary,
+        state: q.state,
+        approved: q.approved,
+        tests: q.tests.map((x) => ({ key: x.key, result: x.result, recordedAt: x.resultAt ? new Date(x.resultAt).toISOString() : null })),
+        openDefects: q.openDefects,
+        findings: q.findings.map((f) => ({ severity: f.severity, check: f.check, message: f.message, fix: f.fix })),
+      }
+    }
+    if (t.kind === 'test') {
+      return { issue: key, kind: 'test', result: t.test.result, recordedAt: t.test.resultAt ? new Date(t.test.resultAt).toISOString() : null, verifies: t.verifies }
+    }
+    return { issue: key, kind: 'other', note: `Not a requirement or a test. Requirements carry the "${t.settings.requirementLabel}" label and tests the "${t.settings.testLabel}" label.` }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
   }
