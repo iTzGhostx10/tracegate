@@ -79,6 +79,13 @@ modules:
           type: string
           required: false
           description: The Jira issue key, for example PUMP-3. Leave empty to use the issue of the current page.
+  trigger:
+    - key: requirement-change-watcher
+      function: watcher
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
   function:
     - key: resolver
       handler: index.handler
@@ -86,6 +93,8 @@ modules:
       handler: index.readinessAction
     - key: requirementTrace
       handler: index.requirementTraceAction
+    - key: watcher
+      handler: index.onIssueUpdated
 resources:
   - key: main
     path: src/frontend/index.tsx

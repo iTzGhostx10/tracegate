@@ -6,7 +6,7 @@ import api, { route } from '@forge/api'
 import { isRequirement, isTest } from './core/analyze'
 import type { ChangeEvent, IssueLite, ScopeData, Settings } from './core/types'
 
-type Requester = ReturnType<typeof api.asUser>
+export type Requester = Pick<ReturnType<typeof api.asUser>, 'requestJira' | 'requestConfluence'>
 
 export const FIELDS = ['summary', 'issuetype', 'status', 'labels', 'fixVersions', 'issuelinks', 'created']
 

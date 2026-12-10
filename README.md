@@ -23,6 +23,7 @@ Built on Atlassian Forge for Codegeist 2026 (category: Apps for Specialized Indu
 
 - **Trace matrix.** Requirement → tests (with result and date) → open defects.
 - **Traceability issue panel.** On any requirement it shows its tests, defects and gaps. On a test it shows the requirements it is evidence for.
+- **Requirement-change watcher.** When someone edits the text of a requirement whose tests already passed, Tracegate comments on the requirement with the tests to re-run, so the team finds out at the moment of the change, not at the audit. It uses a Forge trigger on issue updates, ignores the app's own events and can be switched off per project.
 - **Evidence pack (Confluence).** One click publishes a dated page with the verdict, trace matrix, open gaps, method and a sign-off table.
 - **Rovo agent: Release Readiness Auditor.** Ask "Is release 2.4.0 ready to ship?" or "What should we fix first before the audit?". The agent calls the same check through a Forge action and answers only from what Jira contains.
 - **MCP server.** A `rovo:mcp` module exposes the same two tools, *Get release readiness* and *Get requirement trace*, to any MCP client: IDE agents, Rovo and other agents. A developer can ask "is PUMP-3 verified?" without leaving the editor.

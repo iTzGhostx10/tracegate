@@ -5,9 +5,7 @@
  */
 import api, { route } from '@forge/api'
 import { SAMPLE, SAMPLE_VERSION } from './core/sample'
-import { pool } from './jira'
-
-type Requester = ReturnType<typeof api.asUser>
+import { pool, type Requester } from './jira'
 
 const adf = (text: string) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
 

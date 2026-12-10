@@ -47,6 +47,8 @@ export interface Settings {
   /** Label that records approval of a requirement. Done status also counts as approved. */
   approvalLabel: string
   requireApproval: boolean
+  /** Comment on a requirement when an edit makes its passing evidence stale. */
+  watchChanges: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -60,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   failLabels: ['failed', 'test-failed', 'fail'],
   approvalLabel: 'approved',
   requireApproval: true,
+  watchChanges: true,
 }
 
 export type Result = 'PASS' | 'FAIL' | 'NOT_RUN'

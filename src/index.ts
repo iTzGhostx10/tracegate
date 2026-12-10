@@ -4,7 +4,9 @@ import Resolver from '@forge/resolver'
 import { analyze, isRequirement, isTest, summarize, traceRequirement, testResult } from './core/analyze'
 import { evidencePage, evidenceTitle } from './core/evidence'
 import { DEFAULT_SETTINGS, type Report, type Settings } from './core/types'
-import { createPage, fetchScope, search, siteUrl, spaces, versions, changelog, jqlString } from './jira'
+import { createPage, fetchScope, search, siteUrl, spaces, versions, changelog, jqlString, type Requester } from './jira'
+import { staleComment, staleTests, textChanged } from './core/watch'
+import { route } from '@forge/api'
 import { loadSample } from './sample-loader'
 
 const settingsKey = (projectKey: string) => `settings:${projectKey}`
@@ -30,6 +32,7 @@ function cleanSettings(input: Partial<Settings>): Settings {
     failLabels: list(input.failLabels, d.failLabels),
     approvalLabel: str(input.approvalLabel, d.approvalLabel),
     requireApproval: typeof input.requireApproval === 'boolean' ? input.requireApproval : d.requireApproval,
+    watchChanges: typeof input.watchChanges === 'boolean' ? input.watchChanges : d.watchChanges,
   }
 }
 
@@ -85,9 +88,8 @@ resolver.define('loadSample', async ({ context, payload }) => {
 })
 
 /** The trace for one requirement, or what a test verifies. Shared by the issue panel and the Rovo/MCP action. */
-export async function issueTrace(key: string) {
+export async function issueTrace(key: string, req: Requester = api.asUser()) {
   const projectKey = key.split('-')[0]
-  const req = api.asUser()
   const s = await getSettings(projectKey)
   const [issue] = await search(req, `key = ${jqlString(key)}`, 1)
   if (!issue) throw new Error(`Issue ${key} not found.`)
@@ -175,5 +177,40 @@ export async function requirementTraceAction(payload: any) {
     return { issue: key, kind: 'other', note: `Not a requirement or a test. Requirements carry the "${t.settings.requirementLabel}" label and tests the "${t.settings.testLabel}" label.` }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/**
+ * Trigger on issue updates: when a requirement's summary or description changes and some of its tests
+ * passed before the change, comment on the requirement with the tests to re-run. Runs as the app;
+ * ignores the app's own events (manifest filter) and repeats a comment only when the stale set changes.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function onIssueUpdated(event: any) {
+  try {
+    if (!textChanged(event?.changelog?.items)) return
+    const key: string | undefined = event?.issue?.key
+    if (!key) return
+    const s = await getSettings(key.split('-')[0])
+    if (!s.watchChanges) return
+    const req = api.asApp()
+    const t = await issueTrace(key, req)
+    if (t.kind !== 'requirement') return
+    const changedAt = t.trace.textChangedAt ?? Date.now()
+    const stale = staleTests(t.trace.tests, changedAt)
+    if (stale.length === 0) return
+    const memoKey = `watch:${key}`
+    const memo = stale.map((x) => x.key).sort().join(',') + '@' + changedAt
+    if ((await kvs.get(memoKey)) === memo) return
+    const base = await siteUrl(req)
+    const res = await req.requestJira(route`/rest/api/3/issue/${key}/comment`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: staleComment(key, stale, changedAt, base) }),
+    })
+    if (res.ok) await kvs.set(memoKey, memo)
+    else console.error(`Tracegate watcher: comment on ${key} failed (${res.status})`)
+  } catch (e) {
+    console.error('Tracegate watcher failed', e)
   }
 }

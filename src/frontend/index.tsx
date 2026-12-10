@@ -448,6 +448,13 @@ function App() {
                       onChange={() => setDraft({ ...draft, requireApproval: !draft.requireApproval })}
                     />
                     <Text size="small">Require approval: a requirement counts as verified only when it is Done, in an "Approved" status, or carries the approval label.</Text>
+                    <Toggle
+                      id="watch"
+                      label="Watch requirement changes"
+                      isChecked={draft.watchChanges}
+                      onChange={() => setDraft({ ...draft, watchChanges: !draft.watchChanges })}
+                    />
+                    <Text size="small">Watch requirement changes: when someone edits a requirement whose tests already passed, Tracegate comments on it with the tests to re-run.</Text>
                     <Inline>
                       <LoadingButton appearance="primary" isLoading={busy === 'settings'} onClick={saveSettings}>
                         Save settings
