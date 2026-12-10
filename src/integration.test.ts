@@ -30,6 +30,7 @@ class FakeJira {
   clock = Date.UTC(2026, 11, 10, 9, 0)
   calls: string[] = []
   bulkPageSize = 1000
+  rejectFixVersions = false
 
   private now() {
     this.clock += 1000
@@ -69,6 +70,9 @@ class FakeJira {
       const v = { id: String(20000 + this.versions.length), name: body.name, released: false, archived: false }
       this.versions.push(v)
       return ok(v, 201)
+    }
+    if (path === '/rest/api/3/issue/bulk' && method === 'POST' && this.rejectFixVersions && body.issueUpdates.some((u: { fields: Record<string, unknown> }) => u.fields.fixVersions)) {
+      return ok({ issues: [], errors: body.issueUpdates.map((_: unknown, i: number) => ({ status: 400, failedElementNumber: i, elementErrors: { errors: { fixVersions: "Field 'fixVersions' cannot be set." } } })) }, 400)
     }
     if (path === '/rest/api/3/issue/bulk' && method === 'POST') {
       const created = body.issueUpdates.map((u: { fields: Record<string, unknown> }) => {
@@ -166,5 +170,22 @@ describe('sample release against a simulated Jira', () => {
     expect(data.issues).toHaveLength(16)
     expect(jira.calls.filter((c) => c === 'POST /rest/api/3/changelog/bulkfetch').length).toBeGreaterThan(1)
     expect(analyze(data, DEFAULT_SETTINGS).counts.high).toBe(1)
+  })
+})
+
+describe('team-managed project without releases', () => {
+  it('retries without fix versions and checks the whole project', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const jira = new FakeJira()
+    jira.rejectFixVersions = true
+    const p = loadSample(jira as never, 'PUMP')
+    await vi.runAllTimersAsync()
+    const res = await p
+    vi.useRealTimers()
+    expect(res.created).toBe(16)
+    expect(res.version).toBeNull()
+    expect(res.notes.join(' ')).toMatch(/whole project/)
+    const report = analyze(await fetchScope(jira as never, 'PUMP', null, DEFAULT_SETTINGS), DEFAULT_SETTINGS)
+    expect(report.counts).toEqual({ blocker: 3, high: 1, medium: 2, low: 1 })
   })
 })

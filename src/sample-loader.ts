@@ -63,17 +63,24 @@ export async function loadSample(req: Requester, projectKey: string): Promise<Sa
     else notes.push('Versions are not enabled in this project, so the sample uses the whole project as its scope.')
   }
 
-  const issueUpdates = SAMPLE.map((s) => ({
-    fields: {
-      project: { key: projectKey },
-      summary: s.summary,
-      issuetype: { id: (s.kind === 'requirement' ? reqType : s.kind === 'test' ? testType : bugType).id },
-      labels: s.labels,
-      description: adf(s.description),
-      ...(versionId ? { fixVersions: [{ id: versionId }] } : {}),
-    },
-  }))
-  const bulk = await call(req, route`/rest/api/3/issue/bulk`, 'POST', { issueUpdates })
+  const issueUpdates = (withVersion: boolean) =>
+    SAMPLE.map((s) => ({
+      fields: {
+        project: { key: projectKey },
+        summary: s.summary,
+        issuetype: { id: (s.kind === 'requirement' ? reqType : s.kind === 'test' ? testType : bugType).id },
+        labels: s.labels,
+        description: adf(s.description),
+        ...(withVersion && versionId ? { fixVersions: [{ id: versionId }] } : {}),
+      },
+    }))
+  let bulk = await call(req, route`/rest/api/3/issue/bulk`, 'POST', { issueUpdates: issueUpdates(true) })
+  if (versionId && !bulk.data.issues?.length && JSON.stringify(bulk.data).includes('fixVersions')) {
+    // Team-managed projects without the Releases feature reject fixVersions: use the whole project instead.
+    notes.push('This project does not accept fix versions on new issues, so the sample uses the whole project as its scope.')
+    versionId = null
+    bulk = await call(req, route`/rest/api/3/issue/bulk`, 'POST', { issueUpdates: issueUpdates(false) })
+  }
   if (!bulk.ok && !bulk.data.issues?.length) throw new Error(`Could not create the sample issues (${bulk.status}): ${JSON.stringify(bulk.data).slice(0, 300)}`)
   const created: { key: string }[] = bulk.data.issues ?? []
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
