@@ -21,6 +21,18 @@ async function call(req: Requester, path: ReturnType<typeof route>, method: stri
   return { ok: res.ok, status: res.status, data: text ? JSON.parse(text) : {} }
 }
 
+/** Map sample refs to created keys, skipping the elements Jira reported as failed. */
+export function alignKeys(refs: string[], createdKeys: string[], failed: Set<number>): Record<string, string> {
+  const keys: Record<string, string> = {}
+  let next = 0
+  refs.forEach((ref, i) => {
+    if (failed.has(i)) return
+    const key = createdKeys[next++]
+    if (key) keys[ref] = key
+  })
+  return keys
+}
+
 export interface SampleResult {
   created: number
   version: string | null
@@ -68,8 +80,10 @@ export async function loadSample(req: Requester, projectKey: string): Promise<Sa
   const created: { key: string }[] = bulk.data.issues ?? []
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   if (bulk.data.errors?.length) notes.push(`${bulk.data.errors.length} sample issue(s) could not be created: ${bulk.data.errors.map((e: any) => JSON.stringify(e.elementErrors?.errors ?? e)).join('; ').slice(0, 300)}`)
-  const keys: Record<string, string> = {}
-  SAMPLE.forEach((s, i) => created[i] && (keys[s.ref] = created[i].key))
+  // Created issues come back in request order, without the failed ones.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const failed = new Set<number>((bulk.data.errors ?? []).map((e: any) => Number(e.failedElementNumber)))
+  const keys = alignKeys(SAMPLE.map((s) => s.ref), created.map((c) => c.key), failed)
 
   // Trace links. Defects "block" the requirement when that link type exists.
   const links = SAMPLE.flatMap((s) => s.links.filter((t) => keys[t] && keys[s.ref]).map((t) => ({ from: keys[s.ref], to: keys[t], defect: s.kind === 'defect' })))

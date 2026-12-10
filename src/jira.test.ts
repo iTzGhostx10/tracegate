@@ -83,3 +83,11 @@ describe('helpers', () => {
     expect(peak).toBe(2)
   })
 })
+
+describe('sample loader', () => {
+  it('aligns created keys when some elements failed', async () => {
+    const { alignKeys } = await import('./sample-loader')
+    expect(alignKeys(['R1', 'R2', 'R3', 'T1'], ['P-1', 'P-2', 'P-3'], new Set([1]))).toEqual({ R1: 'P-1', R3: 'P-2', T1: 'P-3' })
+    expect(alignKeys(['R1', 'R2'], ['P-1', 'P-2'], new Set())).toEqual({ R1: 'P-1', R2: 'P-2' })
+  })
+})
