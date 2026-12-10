@@ -159,3 +159,14 @@ describe('resilient requester', () => {
     expect(calls).toBe(1)
   })
 })
+
+describe('bulk changelog safety', () => {
+  it('falls back when the response shape is unexpected, and removes duplicate entries', async () => {
+    const { bulkChangelogs, dedupeChanges } = await import('./jira')
+    const odd = { requestJira: async () => ({ ok: true, status: 200, json: async () => ({ values: [] }), text: async () => '{}' }), requestConfluence: async () => ({}) }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await bulkChangelogs(odd as any, [{ id: '1', key: 'X-1' }])).toBeNull()
+    const e = { at: 1, field: 'labels', from: 'a', to: 'a b' }
+    expect(dedupeChanges([e, { ...e }, { ...e, at: 2 }])).toHaveLength(2)
+  })
+})

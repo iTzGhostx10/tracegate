@@ -148,7 +148,9 @@ export async function bulkChangelogs(req: Requester, issues: { id?: string; key:
       if (!res.ok) return null
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const page = (await res.json()) as { issueChangeLogs?: { issueId: string; changeHistories?: any[] }[]; nextPageToken?: string }
-      for (const log of page.issueChangeLogs ?? []) {
+      // The endpoint is experimental: if the shape is not the one we expect, use the stable per-issue API.
+      if (!Array.isArray(page.issueChangeLogs)) return null
+      for (const log of page.issueChangeLogs) {
         const key = keyById[String(log.issueId)]
         if (key) out[key].push(...toChanges(log.changeHistories ?? []))
       }
@@ -156,7 +158,19 @@ export async function bulkChangelogs(req: Requester, issues: { id?: string; key:
       if (!nextPageToken) break
     }
   }
+  // The bulk endpoint can return the same history entry twice (JRACLOUD-94906): keep one of each.
+  for (const key of Object.keys(out)) out[key] = dedupeChanges(out[key])
   return out
+}
+
+export function dedupeChanges(events: ChangeEvent[]): ChangeEvent[] {
+  const seen = new Set<string>()
+  return events.filter((e) => {
+    const k = `${e.at}|${e.field}|${e.from}|${e.to}`
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
 }
 
 /** Run async jobs with a concurrency limit. */
