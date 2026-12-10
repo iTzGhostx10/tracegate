@@ -260,7 +260,7 @@ function App() {
             <Stat label="Other gaps" value={String(r.counts.high + r.counts.medium + r.counts.low)} hint="stale, not run, approval, untraced" />
             {states.length > 0 ? (
               <Box xcss={xcss({ width: '260px' })}>
-                <DonutChart data={states} colorAccessor="state" valueAccessor="count" labelAccessor="state" height={180} hideMenu />
+                <DonutChart data={states} colorAccessor="state" valueAccessor="count" labelAccessor="state" width={260} height={180} hideMenu />
               </Box>
             ) : null}
           </Inline>
