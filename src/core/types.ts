@@ -7,6 +7,8 @@ export interface LinkedRef {
 }
 
 export interface IssueLite {
+  /** Numeric Jira id as a string (empty in tests that do not need it). */
+  id?: string
   key: string
   summary: string
   /** Issue type name, e.g. "Story", "Task", "Bug". */

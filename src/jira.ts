@@ -36,6 +36,7 @@ export function toIssue(raw: any): IssueLite {
     type: (l.type?.name ?? 'Relates') as string,
   }))
   return {
+    id: raw.id ? String(raw.id) : undefined,
     key: raw.key,
     summary: f.summary ?? '',
     type: f.issuetype?.name ?? '',
@@ -96,6 +97,40 @@ export async function changelog(req: Requester, key: string): Promise<ChangeEven
   return out
 }
 
+const LOG_FIELDS = ['summary', 'description', 'labels', 'status']
+
+/**
+ * Changelogs for many issues in few calls (bulk changelog API), keyed by issue key.
+ * Returns null when the endpoint is not available, so callers can fall back to per-issue calls.
+ */
+export async function bulkChangelogs(req: Requester, issues: { id?: string; key: string }[]): Promise<Record<string, ChangeEvent[]> | null> {
+  const withId = issues.filter((i) => i.id)
+  if (withId.length !== issues.length) return null
+  const keyById = Object.fromEntries(withId.map((i) => [i.id as string, i.key]))
+  const out: Record<string, ChangeEvent[]> = Object.fromEntries(issues.map((i) => [i.key, [] as ChangeEvent[]]))
+  for (let i = 0; i < withId.length; i += 1000) {
+    const chunk = withId.slice(i, i + 1000).map((x) => x.key)
+    let nextPageToken: string | undefined
+    for (let guard = 0; guard < 50; guard++) {
+      const res = await req.requestJira(route`/rest/api/3/changelog/bulkfetch`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issueIdsOrKeys: chunk, fieldIds: LOG_FIELDS, maxResults: 1000, nextPageToken }),
+      })
+      if (!res.ok) return null
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const page = (await res.json()) as { issueChangeLogs?: { issueId: string; changeHistories?: any[] }[]; nextPageToken?: string }
+      for (const log of page.issueChangeLogs ?? []) {
+        const key = keyById[String(log.issueId)]
+        if (key) out[key].push(...toChanges(log.changeHistories ?? []))
+      }
+      nextPageToken = page.nextPageToken
+      if (!nextPageToken) break
+    }
+  }
+  return out
+}
+
 /** Run async jobs with a concurrency limit. */
 export async function pool<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length)
@@ -126,10 +161,13 @@ export async function fetchScope(req: Requester, projectKey: string, version: st
     for (const it of await search(req, `key in (${chunk.map(jqlString).join(',')})`, 50)) linked[it.key] = it
   }
   const all = [...issues, ...Object.values(linked)]
-  const needLog = all.filter((i) => isRequirement(i, s) || isTest(i, s)).map((i) => i.key)
-  const logs = await pool(needLog, 8, (k) => changelog(req, k))
-  const changes: Record<string, ChangeEvent[]> = {}
-  needLog.forEach((k, i) => (changes[k] = logs[i]))
+  const needLog = all.filter((i) => isRequirement(i, s) || isTest(i, s))
+  let changes = await bulkChangelogs(req, needLog).catch(() => null)
+  if (!changes) {
+    const logs = await pool(needLog, 8, (i) => changelog(req, i.key))
+    changes = {}
+    needLog.forEach((i, n) => ((changes as Record<string, ChangeEvent[]>)[i.key] = logs[n]))
+  }
   return { scope: version ? `${projectKey} ${version}` : `${projectKey} (all issues)`, issues, linked, changelog: changes }
 }
 

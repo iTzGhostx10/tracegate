@@ -91,3 +91,37 @@ describe('sample loader', () => {
     expect(alignKeys(['R1', 'R2'], ['P-1', 'P-2'], new Set())).toEqual({ R1: 'P-1', R2: 'P-2' })
   })
 })
+
+describe('bulk changelogs', () => {
+  const issues = [{ id: '10001', key: 'PUMP-3' }, { id: '10011', key: 'PUMP-11' }]
+  const fakeReq = (responses: { ok: boolean; body: unknown }[]) => {
+    const calls: unknown[] = []
+    return {
+      calls,
+      requestJira: async (_path: unknown, init: { body: string }) => {
+        calls.push(JSON.parse(init.body))
+        const r = responses.shift()!
+        return { ok: r.ok, status: r.ok ? 200 : 404, json: async () => r.body, text: async () => JSON.stringify(r.body) }
+      },
+    }
+  }
+  it('maps issue ids back to keys and follows pagination', async () => {
+    const { bulkChangelogs } = await import('./jira')
+    const req = fakeReq([
+      { ok: true, body: { issueChangeLogs: [{ issueId: '10001', changeHistories: reqHistory }], nextPageToken: 't2' } },
+      { ok: true, body: { issueChangeLogs: [{ issueId: '10011', changeHistories: testHistory }] } },
+    ])
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const out = await bulkChangelogs(req as any, issues)
+    expect(out?.['PUMP-3'].map((c) => c.field)).toEqual(['summary', 'description'])
+    expect(out?.['PUMP-11'].map((c) => c.field)).toEqual(['labels'])
+    expect((req.calls[1] as { nextPageToken: string }).nextPageToken).toBe('t2')
+  })
+  it('returns null so the caller can fall back', async () => {
+    const { bulkChangelogs } = await import('./jira')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await bulkChangelogs(fakeReq([{ ok: false, body: {} }]) as any, issues)).toBeNull()
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(await bulkChangelogs(fakeReq([]) as any, [{ key: 'X-1' }])).toBeNull()
+  })
+})
